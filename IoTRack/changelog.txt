@@ -63,3 +63,11 @@ V1.0.0
 - ADDED: compile time constant LEDSINK, which needs to be set in the
   location header file; should be 1 for the wiring as shown in the
   Fritzing and 0 if the CardRack PCB is used.
+
+V1.1.0
+- ADDED: Check whether the transmission had been successful by trying
+  to download the last data file. If something fails, the transmission
+  is retried after 3 minutes.
+- CHANGED: SLEEPTIME is now 45 minutes. That give as 5 retries before
+  a data trnsmission problem is reported.
+

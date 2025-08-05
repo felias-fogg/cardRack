@@ -23,7 +23,7 @@
 // D12 = PIN_PA7
 // D13 = PIN_PB2 (LED4, DBG1)
 
-#define VERSION "1.0.0" 
+#define VERSION "1.1.0" 
 
 #define CALIB_SENSORS 0
 
@@ -32,7 +32,7 @@
 #define SCHALLSTADT_LOC 1
 #define MENGEN_LOC 2
 
-#define LOC MENGEN_LOC
+#define LOC EXAMPLE_LOC
 #if LOC == EXAMPLE_LOC
 #include "example.h"
 #elif LOC == SCHALLSTADT_LOC
@@ -44,7 +44,8 @@
 #define MAXSENSOR 3
 #define PROX_INT_LOW 250
 #define PROX_INT_HIGH 300
-#define SLEEPTIME 60*60 // sleep time in seconds
+#define SLEEPTIME 60*45 // sleep time in seconds
+#define SHORTSLEEP 60*3 // short sleep after transmission failure
 
 #if CALIB_SENSORS
 #define WEN 0    // no wait between two proximity tests
@@ -133,13 +134,14 @@ void setup() {
 }
 
 void loop() {
+  boolean success;
   logTime();
   tickets = readSensors();
   Log.infof(F("#tickets: %d\n\r"),tickets);
 #if CALIB_SENSORS
   delay(1000);
 #else
-  sendData(tickets);
+  success = sendData(tickets);
   if (globalerror != Error::NONE) {
     Lte.end();
     while (1);
@@ -149,7 +151,15 @@ void loop() {
     Log.debug(F("Sensor reading has changed"));
     return; // something has changed, evaluate again!
   }
-  LowPower.powerDown(SLEEPTIME);
+  if (success) {
+    Log.info(F("Successfully sent"));
+    delay(1000);
+    LowPower.powerDown(SLEEPTIME);
+  } else {
+    Log.error(F("NOT successfully sent"));
+    delay(1000);
+    LowPower.powerDown(SHORTSLEEP);
+  }
 #endif
 }
 
@@ -346,9 +356,9 @@ void initializeHTTP(void) {
 }
 
 /**
- * @brief Sends a payload with latitude, longitude and the timestamp.
+ * @brief Sends a payload and the timestamp.
  */
-void sendData(int slots) {
+boolean sendData(int slots) {
   char data[80];
 
   sprintf_P(data, PSTR("LOCATION=%s&KEY=%s&TICKETS=%d"), LOCATION, PASSWORD, slots);
@@ -360,8 +370,19 @@ void sendData(int slots) {
   Log.debugf(F("POST - HTTP status code: %u, data size: %u\r\n"),
 	    response.status_code,
 	    response.data_size);
-  HttpClient.readBody(response.data_size + 16);
-  Log.infof(F("Data transmitted: %d\n\r"), slots);
+  if (response.status_code != HttpClient.STATUS_OK) return false;
+  String postbody = HttpClient.readBody(response.data_size + 16);
+  Log.infof(F("Data transmitted: %s\n\r"), postbody.c_str());
+  HttpResponse reply = HttpClient.get("/data/" LOCATION ".txt");
+  Log.debugf(F("GET - HTTP status code: %u, data size: %u\r\n"),
+	    reply.status_code,
+	     reply.data_size);
+  if (reply.status_code != HttpClient.STATUS_OK) return false;
+  String body = HttpClient.readBody(512);
+  Log.debugf(F("Returned: %s/%c/%c, Comparing ticket numbers: %u\n"),
+	     body.c_str(), data[strlen(data)-1], body.c_str()[0], data[strlen(data)-1] == body.c_str()[0]);
+  if (data[strlen(data)-1] != body.c_str()[0]) return false;
+  return true;
 }
 
 /**
